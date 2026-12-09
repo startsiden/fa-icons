@@ -11,13 +11,14 @@ Set up like [`@untitledui/icons`](https://github.com/untitleduico/icons): SVGs f
 
 ## Install
 
-Until the package is published to a registry, install it from a git tag:
+Until the package is published to a registry, install it from a release tag:
 
 ```bash
-npm install github:m-kolovrat/fa-icons#v0.3.0
+npm install github:startsiden/fa-icons#v0.3.0
 ```
 
-npm builds `dist/` on install (the `prepare` script). React 18 or newer is a peer dependency.
+A release tag points at the built package on the `release` branch, so installing it builds nothing (no dev tools, no
+`prepare`, no build-script allowlist in pnpm). React 18 or newer is a peer dependency.
 
 ## React components
 
@@ -108,14 +109,18 @@ Figma is the source. Every asset is a component in its Figma section, and its na
 
 ## Release
 
-```bash
-npm version minor   # 0.1.0 → 0.2.0: new or changed assets. Use major when an asset is renamed or removed.
-git push --follow-tags
-```
+1. Bump the version in a pull request: `npm version minor --no-git-tag-version` (new or changed assets; `major` when an
+   asset is renamed or removed).
+2. Once it is merged, run the **Prepare release** workflow (Actions → Prepare release → Run workflow). It runs the tests,
+   builds the package with `npm pack`, commits it without `scripts` and `devDependencies` to the `release` branch (its
+   parent is the main commit it was built from), and drafts a GitHub Release. Its notes list the PRs merged since the
+   previous tag, grouped by label: `enhancement` (new and changed assets), `accessibility`, `bug` and `documentation`
+   (`.github/release.yml`). Label a PR before merging it to put it in the right group.
+3. Open the draft under Releases and **Publish release**. That creates the `vX.Y.Z` tag on the release commit; release
+   tags are protected, so only an admin can.
 
-Pushing the tag creates a GitHub Release for it (`.github/workflows/release.yml`). Its notes list the PRs merged
-since the previous tag, grouped by label: `enhancement` (new and changed assets), `accessibility`, `bug` and
-`documentation` (`.github/release.yml`). Label a PR before merging it to put it in the right group.
+**Never tag `main` by hand:** a tag on `main` has no `dist/`, so every app installing it would build the package itself.
+`.github/workflows/release.yml` checks every pushed tag and fails on one that isn't a built release.
 
 Apps update by changing the tag in their `package.json`.
 

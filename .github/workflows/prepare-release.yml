@@ -1,0 +1,78 @@
+# Builds the package and puts it, ready to install, on the `release` branch, then drafts a GitHub Release for it.
+# Publishing the draft (an admin, because release tags are protected) creates the `vX.Y.Z` tag that apps install
+# from. Apps then get dist/ as it is: nothing builds on install, so installing needs neither this repo's dev tools
+# nor a build-script allowlist (pnpm). See the Release section of README.md.
+name: Prepare release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+      - name: Which version
+        id: version
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            echo "$tag is already released. Bump the version in package.json through a pull request first (npm version minor --no-git-tag-version)." >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # npm pack runs `prepare` (the build) and packs exactly what `files` ships.
+      - name: Build the package
+        run: npm pack --pack-destination "$RUNNER_TEMP"
+
+      - name: Commit it to the release branch
+        id: commit
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          source_sha="$(git rev-parse --short HEAD)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The release commit's parent is the main commit it was built from, so the Release notes cover the
+          # pull requests merged since the previous tag.
+          git rm -rq .
+          git clean -fdxq
+          tar -xzf "$RUNNER_TEMP"/fa-icons-*.tgz --strip-components=1
+          # No scripts: an install must not build anything.
+          node -e "const fs = require('fs'); const p = JSON.parse(fs.readFileSync('package.json', 'utf8')); delete p.scripts; delete p.devDependencies; fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');"
+          test -d dist
+          git add -A -f
+          git commit -qm "Release $TAG: the built package, from $source_sha"
+          git push -qf origin HEAD:refs/heads/release
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Draft the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          gh release create "$TAG" --draft --target "$SHA" --title "$TAG" --generate-notes
+          {
+            echo "### $TAG is ready to publish"
+            echo
+            echo "Open the draft under **Releases**, check the notes, and **Publish release**. Publishing creates the \`$TAG\` tag on the release commit; apps install \`github:${GITHUB_REPOSITORY}#$TAG\`."
+          } >> "$GITHUB_STEP_SUMMARY"

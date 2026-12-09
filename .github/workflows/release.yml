@@ -1,5 +1,7 @@
-# Creates a GitHub Release when a version tag is pushed (`npm version …` then `git push --follow-tags`).
-# Release notes list the PRs merged since the previous tag, grouped by label (see .github/release.yml).
+# A pushed `v*` tag is a release. Tags are made by publishing the draft Release that prepare-release.yml creates
+# (see the Release section of README.md), so the tagged commit is the built package on the `release` branch. This
+# checks that it is: a tag made by hand on main has no dist/, and every app installing it would have to build the
+# package itself. The Release notes come from the draft, grouped by label (.github/release.yml).
 name: Release
 
 on:
@@ -7,14 +9,17 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - name: Create the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --generate-notes
+      - uses: actions/checkout@v4
+      - name: The tag is a built release
+        run: |
+          fail() { echo "::error::$1 Delete the tag and release through the Prepare release workflow (README.md, Release)."; exit 1; }
+          test -d dist || fail "$GITHUB_REF_NAME has no dist/."
+          test "$(node -p "require('./package.json').scripts === undefined")" = true || fail "$GITHUB_REF_NAME's package.json still has scripts, so installing it would build."
+          test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME" || fail "$GITHUB_REF_NAME doesn't match package.json's version."
+          echo "$GITHUB_REF_NAME is a built release."
