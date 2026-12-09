@@ -109,18 +109,16 @@ Figma is the source. Every asset is a component in its Figma section, and its na
 
 ## Release
 
-1. Bump the version in a pull request: `npm version minor --no-git-tag-version` (new or changed assets; `major` when an
-   asset is renamed or removed).
-2. Once it is merged, run the **Prepare release** workflow (Actions → Prepare release → Run workflow). It runs the tests,
-   builds the package with `npm pack`, commits it without `scripts` and `devDependencies` to the `release` branch (its
-   parent is the main commit it was built from), and drafts a GitHub Release. Its notes list the PRs merged since the
-   previous tag, grouped by label: `enhancement` (new and changed assets), `accessibility`, `bug` and `documentation`
-   (`.github/release.yml`). Label a PR before merging it to put it in the right group.
-3. Open the draft under Releases and **Publish release**. That creates the `vX.Y.Z` tag on the release commit; release
-   tags are protected, so only an admin can.
+**Every merge to `main` is a release.** `.github/workflows/release.yml` runs the tests, takes the next minor version after
+the latest tag, builds the package with `npm pack`, commits it without `scripts` and `devDependencies` to the `release`
+branch, tags that commit `vX.Y.Z` and creates a GitHub Release. Its notes list the PRs merged since the previous tag,
+grouped by label: `enhancement` (new and changed assets), `accessibility`, `bug` and `documentation`
+(`.github/release.yml`). Label a PR before merging it to put it in the right group. Nothing to run by hand and no version
+to bump in `package.json`.
 
-**Never tag `main` by hand:** a tag on `main` has no `dist/`, so every app installing it would build the package itself.
-`.github/workflows/release.yml` checks every pushed tag and fails on one that isn't a built release.
+The "Protect release tags" ruleset lets only admins create `v*` tags, with **GitHub Actions** as a bypass so the workflow
+can tag. **Never tag `main` by hand:** a tag on `main` has no `dist/`, so every app installing it would build the package
+itself. `.github/workflows/check-tag.yml` checks every tag a person pushes and fails on one that isn't a built release.
 
 Apps update by changing the tag in their `package.json`.
 

@@ -1,0 +1,24 @@
+# Release tags are made by release.yml on every merge to main, on the built package. A tag pushed by a person runs this
+# check (tags created by the workflow itself don't trigger workflows): a tag made by hand on main has no dist/, and every
+# app installing it would have to build the package itself.
+name: Check tag
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is a built release
+        run: |
+          fail() { echo "::error::$1 Delete the tag: releases are made by merging to main (README.md, Release)."; exit 1; }
+          test -d dist || fail "$GITHUB_REF_NAME has no dist/."
+          test "$(node -p "require('./package.json').scripts === undefined")" = true || fail "$GITHUB_REF_NAME's package.json still has scripts, so installing it would build."
+          test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME" || fail "$GITHUB_REF_NAME doesn't match package.json's version."
+          echo "$GITHUB_REF_NAME is a built release."
