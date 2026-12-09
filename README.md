@@ -11,14 +11,17 @@ Set up like [`@untitledui/icons`](https://github.com/untitleduico/icons): SVGs f
 
 ## Install
 
-Until the package is published to a registry, install it from a release tag:
+Every release attaches the built package to its [GitHub Release](https://github.com/startsiden/fa-icons/releases). Apps keep
+it in their own repo and install from the file, so building an app never needs access to this repo (React 18 or newer is a
+peer dependency):
 
 ```bash
-npm install github:startsiden/fa-icons#v0.3.0
+mkdir -p vendor
+gh release download vX.Y.Z -R startsiden/fa-icons -p '*.tgz' -D vendor
+npm install ./vendor/fa-icons-X.Y.Z.tgz
 ```
 
-A release tag points at the built package on the `release` branch, so installing it builds nothing (no dev tools, no
-`prepare`, no build-script allowlist in pnpm). React 18 or newer is a peer dependency.
+The FA app templates already include it and pick up new releases by themselves.
 
 ## React components
 
@@ -110,17 +113,13 @@ Figma is the source. Every asset is a component in its Figma section, and its na
 ## Release
 
 **Every merge to `main` is a release.** `.github/workflows/release.yml` runs the tests, takes the next minor version after
-the latest tag, builds the package with `npm pack`, commits it without `scripts` and `devDependencies` to the `release`
-branch, tags that commit `vX.Y.Z` and creates a GitHub Release. Its notes list the PRs merged since the previous tag,
-grouped by label: `enhancement` (new and changed assets), `accessibility`, `bug` and `documentation`
-(`.github/release.yml`). Label a PR before merging it to put it in the right group. Nothing to run by hand and no version
-to bump in `package.json`.
+the latest tag, builds the package, tags the merged commit `vX.Y.Z` and creates a GitHub Release with the package attached
+(`fa-icons-X.Y.Z.tgz`). Its notes list the PRs merged since the previous tag, grouped by label: `enhancement` (new and
+changed assets), `accessibility`, `bug` and `documentation` (`.github/release.yml`). Label a PR before merging it to put
+it in the right group. Nothing to run by hand and no version to bump in `package.json`.
 
-The "Protect release tags" ruleset lets only admins create `v*` tags, with **GitHub Actions** as a bypass so the workflow
-can tag. **Never tag `main` by hand:** a tag on `main` has no `dist/`, so every app installing it would build the package
-itself. `.github/workflows/check-tag.yml` checks every tag a person pushes and fails on one that isn't a built release.
-
-Apps update by changing the tag in their `package.json`.
+The "Protect release tags" ruleset lets only admins and deploy keys create `v*` tags; the workflow pushes the tag with the
+`RELEASE_DEPLOY_KEY` deploy key (a repo secret). A tag made by hand makes no Release and no package, so apps never see it.
 
 ## Scripts
 
