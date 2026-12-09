@@ -11,13 +11,14 @@ Set up like [`@untitledui/icons`](https://github.com/untitleduico/icons): SVGs f
 
 ## Install
 
-Until the package is published to a registry, install it from a git tag:
+Until the package is published to a registry, install it from a release tag:
 
 ```bash
-npm install github:m-kolovrat/fa-icons#v0.3.0
+npm install github:startsiden/fa-icons#v0.3.0
 ```
 
-npm builds `dist/` on install (the `prepare` script). React 18 or newer is a peer dependency.
+A release tag points at the built package on the `release` branch, so installing it builds nothing (no dev tools, no
+`prepare`, no build-script allowlist in pnpm). React 18 or newer is a peer dependency.
 
 ## React components
 
@@ -108,14 +109,16 @@ Figma is the source. Every asset is a component in its Figma section, and its na
 
 ## Release
 
-```bash
-npm version minor   # 0.1.0 → 0.2.0: new or changed assets. Use major when an asset is renamed or removed.
-git push --follow-tags
-```
+**Every merge to `main` is a release.** `.github/workflows/release.yml` runs the tests, takes the next minor version after
+the latest tag, builds the package with `npm pack`, commits it without `scripts` and `devDependencies` to the `release`
+branch, tags that commit `vX.Y.Z` and creates a GitHub Release. Its notes list the PRs merged since the previous tag,
+grouped by label: `enhancement` (new and changed assets), `accessibility`, `bug` and `documentation`
+(`.github/release.yml`). Label a PR before merging it to put it in the right group. Nothing to run by hand and no version
+to bump in `package.json`.
 
-Pushing the tag creates a GitHub Release for it (`.github/workflows/release.yml`). Its notes list the PRs merged
-since the previous tag, grouped by label: `enhancement` (new and changed assets), `accessibility`, `bug` and
-`documentation` (`.github/release.yml`). Label a PR before merging it to put it in the right group.
+The "Protect release tags" ruleset lets only admins create `v*` tags, with **GitHub Actions** as a bypass so the workflow
+can tag. **Never tag `main` by hand:** a tag on `main` has no `dist/`, so every app installing it would build the package
+itself. `.github/workflows/check-tag.yml` checks every tag a person pushes and fails on one that isn't a built release.
 
 Apps update by changing the tag in their `package.json`.
 
