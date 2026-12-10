@@ -1,12 +1,14 @@
-name: Release
-
-# Every merge to main is a release. Merging a pull request (which the design system owner approves) is the only way
-# into main, so it is also the only way to release. This workflow runs the checks, works out the next version (the
-# next minor after the latest tag), builds the package with `npm pack`, commits it to the
-# `release` branch without `scripts` and `devDependencies`, tags that commit `vX.Y.Z` and creates a GitHub Release with
-# notes from the pull requests merged since the previous tag, grouped by label (.github/release.yml). Apps install the tag and build nothing.
+# Every merge to main is a release. Merging a pull request (which the design system owner approves) is the only way into
+# main, so it is also the only way to release. This workflow runs the tests, takes the next version (the next minor after
+# the latest tag), builds the package, tags the merged commit `vX.Y.Z` and creates a GitHub Release with the built package
+# attached as `fa-icons-X.Y.Z.tgz` and notes grouped by label (.github/release.yml).
 #
-# Tagging needs the "Protect release tags" ruleset to let GitHub Actions bypass it. See the Release section of README.md.
+# Apps don't install from GitHub: they keep the attached package in their own repo (`vendor/`), so building an app never
+# needs access to this repo. The app templates pick up new releases by themselves.
+#
+# The tag is pushed with the RELEASE_DEPLOY_KEY deploy key: the "Protect release tags" ruleset lets only admins and
+# deploy keys create `v*` tags. See the Release section of README.md.
+name: Release
 
 on:
   push:
@@ -25,56 +27,54 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-       with:
-         fetch-depth: 0
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - uses: actions/setup-node@v4
-       with:
-         node-version: 22
-         cache: npm
+        with:
+          node-version: 22
+          cache: npm
       - run: npm ci
       - run: npm test
 
       - name: Next version
-       id: version
-       run: |
-         last="$(git tag -l 'v*' --sort=-v:refname | head -1)"
-         next="$(node -e "const [a, b] = (process.argv[1] || 'v0.0.0').slice(1).split('.').map(Number); console.log(a + '.' + (b + 1) + '.0');" "$last")"
-         echo "Releasing v$next (previous: ${last:-none})"
-         echo "version=$next" >> "$GITHUB_OUTPUT"
-         echo "tag=v$next" >> "$GITHUB_OUTPUT"
+        id: version
+        run: |
+          last="$(git tag -l 'v*' --sort=-v:refname | head -1)"
+          next="$(node -e "const [a, b] = (process.argv[1] || 'v0.0.0').slice(1).split('.').map(Number); console.log(a + '.' + (b + 1) + '.0');" "$last")"
+          echo "Releasing v$next (previous: ${last:-none})"
+          echo "version=$next" >> "$GITHUB_OUTPUT"
+          echo "tag=v$next" >> "$GITHUB_OUTPUT"
 
-      # npm pack runs `prepare` (the build) and packs exactly what `files` ships.
+      # npm pack runs `prepare` (the build) and packs exactly what `files` ships. The package is then packed again with
+      # the release's version and without scripts or dev dependencies, so installing it builds nothing.
       - name: Build the package
-       run: npm pack --pack-destination "$RUNNER_TEMP"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir "$RUNNER_TEMP/raw" "$RUNNER_TEMP/pkg"
+          npm pack --pack-destination "$RUNNER_TEMP/raw"
+          tar -xzf "$RUNNER_TEMP"/raw/*.tgz -C "$RUNNER_TEMP/pkg" --strip-components=1
+          node -e "
+            const fs = require('fs');
+            const file = process.env.RUNNER_TEMP + '/pkg/package.json';
+            const p = JSON.parse(fs.readFileSync(file, 'utf8'));
+            p.version = process.env.VERSION;
+            delete p.scripts;
+            delete p.devDependencies;
+            fs.writeFileSync(file, JSON.stringify(p, null, 2) + '\n');
+          "
+          test -d "$RUNNER_TEMP/pkg/dist"
+          (cd "$RUNNER_TEMP/pkg" && npm pack --pack-destination "$RUNNER_TEMP")
+          ls -l "$RUNNER_TEMP"/fa-icons-"$VERSION".tgz
 
-      - name: Commit it to the release branch and tag it
-       id: commit
-       env:
-         VERSION: ${{ steps.version.outputs.version }}
-         TAG: ${{ steps.version.outputs.tag }}
-       run: |
-         source_sha="$(git rev-parse --short HEAD)"
-         git config user.name "github-actions[bot]"
-         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-         # The release commit's parent is the main commit it was built from, so the Release notes cover the
-         # pull requests merged since the previous tag.
-         git rm -rq .
-         git clean -fdxq
-         tar -xzf "$RUNNER_TEMP"/fa-icons-*.tgz --strip-components=1
-         # The release's version, and no scripts: an install must not build anything.
-         node -e "const fs = require('fs'); const p = JSON.parse(fs.readFileSync('package.json', 'utf8')); p.version = process.env.VERSION; delete p.scripts; delete p.devDependencies; fs.writeFileSync('package.json', JSON.stringify(p, null, 2) + '\n');"
-         test -d dist
-         git add -A -f
-         git commit -qm "Release $TAG: the built package, from $source_sha"
-         git tag "$TAG"
-         git push -qf origin HEAD:refs/heads/release
-         git push -q origin "refs/tags/$TAG"
-         echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Create the GitHub Release
-       env:
-         GH_TOKEN: ${{ github.token }}
-         TAG: ${{ steps.version.outputs.tag }}
-       run: |
-         gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
-         echo "Released **$TAG**: apps install \`github:${GITHUB_REPOSITORY}#$TAG\`." >> "$GITHUB_STEP_SUMMARY"
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git tag "$TAG"
+          git push origin "refs/tags/$TAG"
+          gh release create "$TAG" "$RUNNER_TEMP/fa-icons-$VERSION.tgz" --verify-tag --title "$TAG" --generate-notes
+          echo "Released **$TAG** with \`fa-icons-$VERSION.tgz\`." >> "$GITHUB_STEP_SUMMARY"
